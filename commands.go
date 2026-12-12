@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/graysus/discordgo"
@@ -168,5 +170,344 @@ func AddCommands() {
 
 		}
 		return nil
+	}
+	commands["ban"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+		messagePurge := 7
+		soft := false
+
+		if strings.HasPrefix(param, "save ") {
+			param, _ = strings.CutPrefix(param, "save ")
+			messagePurge = 0
+		}
+
+		if strings.HasPrefix(param, "soft ") {
+			param, _ = strings.CutPrefix(param, "soft ")
+			soft = true
+		}
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 2)
+		uid, reason := subparams[0], subparams[1]
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		var caseid string
+
+		if soft {
+			caseid, err = bot.CreateSoftban(&Infraction{
+				GID: m.GuildID,
+				UID: uid,
+
+				Reason:       reason,
+				ModeratorUID: m.Author.ID,
+				ChannelID:    m.ChannelID,
+			}, false, messagePurge)
+		} else {
+			caseid, err = bot.CreateBan(&Infraction{
+				GID: m.GuildID,
+				UID: uid,
+
+				Reason:       reason,
+				ModeratorUID: m.Author.ID,
+				ChannelID:    m.ChannelID,
+			}, false, messagePurge)
+		}
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to ban user")
+			return err
+		}
+
+		if soft {
+			bot.ReplyLog(m, "Banned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+		} else {
+			bot.ReplyLog(m, "Softbanned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+		}
+
+		return nil
+	}
+	commands["unban"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 2)
+		uid, reason := subparams[0], subparams[1]
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		caseid, err := bot.CreateUnban(&Infraction{
+			GID: m.GuildID,
+			UID: uid,
+
+			Reason:       reason,
+			ModeratorUID: m.Author.ID,
+			ChannelID:    m.ChannelID,
+		}, false)
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to unban user")
+			return err
+		}
+
+		bot.ReplyLog(m, "Unbanned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+
+		return nil
+	}
+	commands["warn"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 2)
+		uid, reason := subparams[0], subparams[1]
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		caseid, err := bot.CreateWarn(&Infraction{
+			GID: m.GuildID,
+			UID: uid,
+
+			Reason:       reason,
+			ModeratorUID: m.Author.ID,
+			ChannelID:    m.ChannelID,
+		}, false)
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to warn user")
+			return err
+		}
+
+		bot.ReplyLog(m, "Warned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+
+		return nil
+	}
+	commands["note"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 2)
+		uid, reason := subparams[0], subparams[1]
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		caseid, err := bot.CreateNote(&Infraction{
+			GID: m.GuildID,
+			UID: uid,
+
+			Reason:       reason,
+			ModeratorUID: m.Author.ID,
+			ChannelID:    m.ChannelID,
+		}, false)
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to note user")
+			return err
+		}
+
+		bot.ReplyLog(m, "Noted user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+
+		return nil
+	}
+	commands["kick"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 2)
+		uid, reason := subparams[0], subparams[1]
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		caseid, err := bot.CreateKick(&Infraction{
+			GID: m.GuildID,
+			UID: uid,
+
+			Reason:       reason,
+			ModeratorUID: m.Author.ID,
+			ChannelID:    m.ChannelID,
+		}, false)
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to kick user")
+			return err
+		}
+
+		bot.ReplyLog(m, "Kicked user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+
+		return nil
+	}
+	commands["list-infractions"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		uid := strings.TrimSpace(param)
+
+		res, err := bot.DB.Query("select caseid from infractions where gid = :1 and uid = :2", m.GuildID, uid)
+		if err != nil {
+			return err
+		}
+		defer res.Close()
+
+		cases := []string{}
+
+		for res.Next() {
+			if err := res.Err(); err != nil {
+				return err
+			}
+
+			var caseid string
+			if err := res.Scan(&caseid); err != nil {
+				return err
+			}
+
+			cases = append(cases, caseid)
+		}
+
+		infractions := []*Infraction{}
+		for _, caseid := range cases {
+			infr, err := bot.GetInfractionByCaseID(m.GuildID, caseid)
+			if err != nil {
+				return err
+			}
+
+			infractions = append(infractions, infr)
+		}
+
+		slices.SortFunc(infractions, func(i1 *Infraction, i2 *Infraction) int {
+			return int(i1.Timestamp - i2.Timestamp)
+		})
+
+		shownInfractions := []string{}
+		for _, infr := range infractions {
+			shownInfraction := fmt.Sprintf("`%s`: %s", infr.CaseID, infr.InfractionType)
+			infos := []string{}
+			if infr.Reason != "" {
+				shownInfraction += ", reason: " + infr.Reason
+			}
+			if infr.ChannelID != "" {
+				infos = append(infos, "in <#"+infr.ChannelID+">")
+			}
+			if infr.ModeratorUID != "" {
+				infos = append(infos, fmt.Sprintf("by <@%s>", infr.ModeratorUID))
+			}
+
+			shownInfraction += "\n-# _  _🛈  "
+			if len(infos) > 0 {
+				shownInfraction += strings.Join(infos, ", ")
+				shownInfraction += " "
+			}
+			shownInfraction += fmt.Sprintf("(<t:%d:s>)", infr.Timestamp/1000)
+
+			shownInfractions = append(shownInfractions, shownInfraction)
+		}
+
+		_, err = bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
+			Reference:       m.Reference(),
+			AllowedMentions: &discordgo.MessageAllowedMentions{},
+			Content:         strings.Join(shownInfractions, "\n"),
+		})
+
+		return err
 	}
 }

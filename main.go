@@ -220,4 +220,6 @@ func Ready(sess *discordgo.Session) {
 			}
 		}
 	})
+
+	InitUnbanModals(bot)
 }
