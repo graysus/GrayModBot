@@ -1,8 +1,8 @@
 package main
 
 import (
+	"fmt"
 	"log"
-	"slices"
 	"strings"
 
 	"github.com/graysus/discordgo"
@@ -11,261 +11,9 @@ import (
 type ConfigView struct {
 	msg *discordgo.Message
 	tab string
+
+	NoComponents bool
 }
-
-type ConfigTabData struct {
-	ID, Label, Emoji string
-}
-
-type ConfigTab interface {
-	Data() ConfigTabData
-	Body(bot *Bot, cfg *ConfigView) []discordgo.MessageComponent
-	OnComponent(bot *Bot, cfg *ConfigView, event *discordgo.InteractionCreate, data *discordgo.MessageComponentInteractionData)
-}
-
-// Honeypot tab
-type ConfigTabHoneypot struct{ ConfigTab }
-
-func (h ConfigTabHoneypot) Data() ConfigTabData {
-	return ConfigTabData{
-		ID:    "honeypot",
-		Label: "Honeypot",
-		Emoji: "🍯",
-	}
-}
-
-func (h ConfigTabHoneypot) Body(bot *Bot, cfg *ConfigView) []discordgo.MessageComponent {
-	// Honeypot select
-	zero := 0
-	honeypotSelect := discordgo.SelectMenu{
-		CustomID:  "configurator-content-honeypot-select",
-		MinValues: &zero,
-	}
-
-	honeypotChannelID, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.channel")
-	if err != nil {
-		log.Printf("Error querying guild config: %s\n", err)
-		honeypotChannelID = ""
-	}
-	honeypotChannelID = strings.TrimSpace(honeypotChannelID)
-
-	channels, err := bot.Sess.GuildChannels(cfg.msg.GuildID)
-	if err != nil {
-		log.Printf("Error: %s\n", err)
-		return []discordgo.MessageComponent{}
-	}
-
-	slices.SortFunc(channels, func(a, b *discordgo.Channel) int {
-		return a.Position - b.Position
-	})
-
-	canShowAllChannels := true
-
-	for _, channel := range channels {
-		if len(honeypotSelect.Options) >= 25 {
-			canShowAllChannels = false
-			break
-		}
-		if channel.Type != discordgo.ChannelTypeGuildText {
-			continue
-		}
-		// make sure @everyone has send message perms in this channel
-		// TODO: check that @everyone has send message perms globally
-		everyoneHasSendMessages := true
-		for _, over := range channel.PermissionOverwrites {
-			if over.Type == discordgo.PermissionOverwriteTypeRole && over.ID == channel.GuildID {
-				if over.Deny&discordgo.PermissionSendMessages != 0 || over.Deny&discordgo.PermissionViewChannel != 0 {
-					everyoneHasSendMessages = false
-				}
-				if over.Allow&discordgo.PermissionSendMessages != 0 && over.Allow&discordgo.PermissionViewChannel != 0 {
-					everyoneHasSendMessages = true
-				}
-			}
-		}
-
-		if !everyoneHasSendMessages {
-			continue
-		}
-
-		option := discordgo.SelectMenuOption{
-			Label:   "#" + channel.Name,
-			Value:   channel.ID,
-			Default: honeypotChannelID == channel.ID,
-		}
-		honeypotSelect.Options = append(honeypotSelect.Options, option)
-	}
-
-	// Bypass roles select
-	roleBypassSelect := discordgo.SelectMenu{
-		CustomID:  "configurator-content-role-bypass-select",
-		MinValues: &zero,
-		MaxValues: 25,
-	}
-
-	roleBypassIDList, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.allowed_roles")
-	if err != nil {
-		log.Printf("Error querying guild config: %s\n", err)
-		roleBypassIDList = ""
-	}
-	roleBypassIDList = strings.TrimSpace(roleBypassIDList)
-
-	roles, err := bot.Sess.GuildRoles(cfg.msg.GuildID)
-	if err != nil {
-		log.Printf("Error: %s\n", err)
-		return []discordgo.MessageComponent{}
-	}
-
-	slices.SortFunc(roles, func(a, b *discordgo.Role) int {
-		return b.Position - a.Position
-	})
-
-	canShowAllRoles := true
-
-	for n, role := range roles {
-		if n >= 25 {
-			canShowAllRoles = false
-			break
-		}
-		// do not include @everyone role
-		if role.ID == cfg.msg.GuildID {
-			continue
-		}
-
-		option := discordgo.SelectMenuOption{
-			Label:   "@" + role.Name,
-			Value:   role.ID,
-			Default: MatchesList([]string{role.ID}, roleBypassIDList),
-		}
-		roleBypassSelect.Options = append(roleBypassSelect.Options, option)
-	}
-
-	if len(roleBypassSelect.Options) < roleBypassSelect.MaxValues {
-		roleBypassSelect.MaxValues = len(roleBypassSelect.Options)
-	}
-
-	shownChannelsWarning := ""
-	if !canShowAllChannels {
-		shownChannelsWarning = "\n⚠️ Not all channels can be shown here."
-	}
-
-	shownRolesWarning := ""
-	if !canShowAllRoles {
-		shownRolesWarning = "\n⚠️ Not all roles can be shown here."
-	}
-
-	return []discordgo.MessageComponent{
-		discordgo.TextDisplay{
-			Content: "Honeypot channel\n-# Choose the channel for the honeypot." + shownChannelsWarning,
-		},
-		discordgo.ActionsRow{
-			Components: []discordgo.MessageComponent{
-				honeypotSelect,
-			},
-		},
-		discordgo.TextDisplay{
-			Content: "Bypass roles\n-# Choose the roles that can bypass the honeypot." + shownRolesWarning,
-		},
-		discordgo.ActionsRow{
-			Components: []discordgo.MessageComponent{
-				roleBypassSelect,
-			},
-		},
-	}
-}
-func (h ConfigTabHoneypot) OnComponent(bot *Bot, cfg *ConfigView, event *discordgo.InteractionCreate, data *discordgo.MessageComponentInteractionData) {
-	if data.CustomID == "configurator-content-honeypot-select" {
-		chnl := ""
-		if len(data.Values) >= 1 {
-			chnl = data.Values[0]
-		}
-		err := bot.ModifyGuildConfig(event.GuildID, "honeypot.channel", chnl)
-		if err != nil {
-			log.Printf("Error modifying guild config: %s\n", err)
-			return
-		}
-		cfg.SendRefreshInteraction(bot, event.Interaction)
-	}
-	if data.CustomID == "configurator-content-role-bypass-select" {
-		allowedRoles := strings.Join(data.Values, ",")
-		err := bot.ModifyGuildConfig(event.GuildID, "honeypot.allowed_roles", allowedRoles)
-		if err != nil {
-			log.Printf("Error modifying guild config: %s\n", err)
-			return
-		}
-		cfg.SendRefreshInteraction(bot, event.Interaction)
-	}
-}
-
-// Logging tab
-type ConfigTabLogging struct{ ConfigTab }
-
-func (h ConfigTabLogging) Data() ConfigTabData {
-	return ConfigTabData{
-		ID:    "logging",
-		Label: "Logging",
-		Emoji: "📝",
-	}
-}
-func (h ConfigTabLogging) Body(bot *Bot, cfg *ConfigView) []discordgo.MessageComponent {
-	zero := 0
-	channelSelect := discordgo.SelectMenu{
-		CustomID:  "configurator-content-log-select",
-		MinValues: &zero,
-	}
-
-	logChannelID, err := bot.QueryGuildConfig(cfg.msg.GuildID, "logging.log")
-	if err != nil {
-		log.Printf("Error querying guild config: %s\n", err)
-		logChannelID = ""
-	}
-	logChannelID = strings.TrimSpace(logChannelID)
-
-	channels, err := bot.Sess.GuildChannels(cfg.msg.GuildID)
-	if err != nil {
-		log.Printf("Error: %s\n", err)
-		return []discordgo.MessageComponent{}
-	}
-
-	for _, channel := range channels {
-		if channel.Type != discordgo.ChannelTypeGuildText {
-			continue
-		}
-
-		option := discordgo.SelectMenuOption{
-			Label:   "#" + channel.Name,
-			Value:   channel.ID,
-			Default: logChannelID == channel.ID,
-		}
-		channelSelect.Options = append(channelSelect.Options, option)
-	}
-
-	return []discordgo.MessageComponent{
-		discordgo.TextDisplay{
-			Content: "Logging channel\n-# Where you want logs to be displayed",
-		},
-		discordgo.ActionsRow{
-			Components: []discordgo.MessageComponent{
-				channelSelect,
-			},
-		},
-	}
-}
-func (h ConfigTabLogging) OnComponent(bot *Bot, cfg *ConfigView, event *discordgo.InteractionCreate, data *discordgo.MessageComponentInteractionData) {
-	if data.CustomID == "configurator-content-log-select" {
-		chnl := ""
-		if len(data.Values) >= 1 {
-			chnl = data.Values[0]
-		}
-		err := bot.ModifyGuildConfig(event.GuildID, "logging.log", chnl)
-		if err != nil {
-			log.Printf("Error modifying guild config: %s\n", err)
-			return
-		}
-		cfg.SendRefreshInteraction(bot, event.Interaction)
-	}
-}
-
-var tabs = []ConfigTab{ConfigTabHoneypot{}, ConfigTabLogging{}}
 
 func (cfg *ConfigView) TopBar() discordgo.MessageComponent {
 	buttons := []discordgo.MessageComponent{}
@@ -296,7 +44,7 @@ func (cfg *ConfigView) TopBar() discordgo.MessageComponent {
 
 func (cfg *ConfigView) GenerateView(bot *Bot) []discordgo.MessageComponent {
 	color := 0x5080FF
-	embed := discordgo.Container{
+	container := discordgo.Container{
 		AccentColor: &color,
 		Components: []discordgo.MessageComponent{
 			discordgo.TextDisplay{
@@ -308,10 +56,35 @@ func (cfg *ConfigView) GenerateView(bot *Bot) []discordgo.MessageComponent {
 	}
 	for _, i := range tabs {
 		if i.Data().ID == cfg.tab {
-			embed.Components = append(embed.Components, i.Body(bot, cfg)...)
+			container.Components = append(container.Components, i.Body(bot, cfg)...)
 		}
 	}
-	return []discordgo.MessageComponent{embed}
+	return []discordgo.MessageComponent{container}
+}
+
+func (cfg *ConfigView) GenerateViewEmbed(bot *Bot) *discordgo.MessageEmbed {
+	embed := &discordgo.MessageEmbed{
+		Color:       0x5080FF,
+		Title:       "Configuration",
+		Description: "Use the reactions to select a tab!\n",
+	}
+
+	shownTabs := []string{}
+	for _, i := range tabs {
+		if i.Data().ID == cfg.tab {
+			shownTabs = append(shownTabs, fmt.Sprintf("%s **%s**", i.Data().Emoji, i.Data().Label))
+		} else {
+			shownTabs = append(shownTabs, fmt.Sprintf("%s %s", i.Data().Emoji, i.Data().Label))
+		}
+	}
+	embed.Description += strings.Join(shownTabs, " - ")
+
+	for _, i := range tabs {
+		if i.Data().ID == cfg.tab {
+			i.ModifyEmbed(embed, bot, cfg)
+		}
+	}
+	return embed
 }
 
 func (cfg *ConfigView) SendRefreshInteraction(bot *Bot, inter *discordgo.Interaction) error {
@@ -349,18 +122,43 @@ func AddConfigurator() {
 		}
 
 		cfgView := &ConfigView{
-			tab: "honeypot",
+			tab: tabs[0].Data().ID,
 			msg: m,
+
+			NoComponents: param == "nocomponents",
 		}
 
-		components := cfgView.GenerateView(bot)
-		response, err := bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
-			Components: components,
-			Flags:      discordgo.MessageFlagsIsComponentsV2,
-		})
+		if bot.Sess.Mode == discordgo.ModeFluxer {
+			cfgView.NoComponents = true
+		}
 
-		if err != nil {
-			return err
+		var response *discordgo.Message
+
+		if !cfgView.NoComponents {
+			components := cfgView.GenerateView(bot)
+			response, err = bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
+				Components: components,
+				Flags:      discordgo.MessageFlagsIsComponentsV2,
+			})
+			if err != nil {
+				return err
+			}
+		} else {
+			embeds := cfgView.GenerateViewEmbed(bot)
+			response, err = bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
+				Embeds: []*discordgo.MessageEmbed{embeds},
+			})
+			if err != nil {
+				return err
+			}
+
+			// react with all emojis
+			for _, i := range tabs {
+				err := bot.Sess.MessageReactionAdd(response.ChannelID, response.ID, i.Data().Emoji)
+				if err != nil {
+					return err
+				}
+			}
 		}
 
 		(*bot.configMap)[response.ID] = cfgView
@@ -371,6 +169,56 @@ func AddConfigurator() {
 
 func InitConfigurator(bot *Bot) {
 	bot.configMap = &map[string]*ConfigView{}
+
+	bot.Sess.AddHandler(func(_ *discordgo.Session, event *discordgo.MessageReactionAdd) {
+		if event.UserID == bot.Sess.State.User.ID {
+			return
+		}
+
+		view, ok := (*bot.configMap)[event.MessageID]
+		if !ok {
+			// no view
+			return
+		}
+
+		selTabID := ""
+
+		for _, i := range tabs {
+			if strings.TrimSpace(i.Data().Emoji) == strings.TrimSpace(event.Emoji.Name) {
+				selTabID = i.Data().ID
+			}
+		}
+
+		if selTabID == "" {
+			return
+		}
+
+		// remove the reaction
+		err := bot.Sess.MessageReactionRemove(event.ChannelID, event.MessageID, event.Emoji.Name, event.UserID)
+		if err != nil {
+			fmt.Printf("Error removing reaction: %s\n", err)
+			return
+		}
+
+		if event.UserID != view.msg.Author.ID {
+			// ignore other people
+			return
+		}
+
+		view.tab = selTabID
+
+		// get our message
+		msg, err := bot.Sess.State.Message(event.ChannelID, event.MessageID)
+		if err == discordgo.ErrStateNotFound {
+			msg, err = bot.Sess.ChannelMessage(event.ChannelID, event.MessageID)
+		}
+		if err != nil {
+			fmt.Printf("Error getting message: %s\n", err)
+			return
+		}
+
+		bot.Sess.ChannelMessageEditEmbed(msg.ChannelID, msg.ID, view.GenerateViewEmbed(bot))
+	})
 
 	bot.Sess.AddHandler(func(_ *discordgo.Session, event *discordgo.InteractionCreate) {
 		if event.Type != discordgo.InteractionMessageComponent {

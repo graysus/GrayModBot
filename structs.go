@@ -6,7 +6,6 @@ import (
 	"log"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/graysus/discordgo"
@@ -136,13 +135,4 @@ func (bot *Bot) GetScopeString() string {
 	default:
 		return "unknown_" + strconv.Itoa(bot.Sess.Mode)
 	}
-}
-
-func MatchesList(items []string, commaSeparatedList string) bool {
-	for item := range strings.SplitSeq(commaSeparatedList, ",") {
-		if slices.Contains(items, strings.TrimSpace(item)) {
-			return true
-		}
-	}
-	return false
 }
