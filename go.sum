@@ -1,6 +1,6 @@
 github.com/gorilla/websocket v1.4.2 h1:+/TMaTYc4QFitKJxsQ7Yye35DkWvkdLcvGKqM+x0Ufc=
 github.com/gorilla/websocket v1.4.2/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
-github.com/graysus/discordgo v0.0.0-20261209035721-aafb5f439f48 h1:ye/X0AenWLSN1arOArhH5bVd5Vhz3oPc+WyxkZNXczo=
-github.com/graysus/discordgo v0.0.0-20261209035721-aafb5f439f48/go.mod h1:wbTfLFD44Mc0w1bVUKfwWZ0nHsAd24qK96iSvOtLqiU=
+github.com/graysus/discordgo v0.0.0-20261212213636-049e34263af1 h1:KXf1FG3L/IrB76VI57DqwW1zizlAFVA2OQJnWiBrBZ4=
+github.com/graysus/discordgo v0.0.0-20261212213636-049e34263af1/go.mod h1:wbTfLFD44Mc0w1bVUKfwWZ0nHsAd24qK96iSvOtLqiU=
 github.com/mattn/go-sqlite3 v1.14.53 h1:mnTM0owzUMrKuLo+0w51NUiB0ir2Fo7kFXlPt/l3BGs=
 github.com/mattn/go-sqlite3 v1.14.53/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=

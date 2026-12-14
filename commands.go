@@ -3,12 +3,15 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/graysus/discordgo"
 )
 
 func AddCommands() {
+	AddConfigurator()
 	commands["hello"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		bot.ReplyLog(m, "Hello, world!")
 		return nil
@@ -45,6 +48,56 @@ func AddCommands() {
 
 		_, err = bot.Reply(m, msg)
 		return err
+	}
+	commands["permbits"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		channel, err := bot.Sess.GuildChannels(m.GuildID)
+
+		if err != nil {
+			return err
+		}
+
+		deniesDebug := []string{}
+
+		for _, ch := range channel {
+			if ch.ID == m.ChannelID {
+				for _, i := range ch.PermissionOverwrites {
+					permDebug := ""
+
+					switch i.Type {
+					case discordgo.PermissionOverwriteTypeMember:
+						permDebug = "Member "
+					case discordgo.PermissionOverwriteTypeRole:
+						permDebug = "Role "
+					}
+					permDebug += i.ID + ": "
+
+					permDebug += fmt.Sprintf("Allow `%d`, deny `%d`", i.Allow, i.Deny)
+
+					deniesDebug = append(deniesDebug, permDebug)
+				}
+			}
+		}
+
+		bot.ReplyLog(m, strings.Join(deniesDebug, "\n"))
+
+		return nil
+	}
+	commands["mutecheck"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		muteroleID := param
+
+		muterole, err := bot.Sess.GuildRole(m.GuildID, muteroleID)
+		if err != nil {
+			return err
+		}
+
+		err = bot.SetupMuteRole(m.GuildID, muterole)
+		if err != nil {
+			return err
+		}
+
+		bot.ReplyLog(m, "Success lmao")
+
+		return nil
 	}
 	commands["config"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		// check if user is allowed to modify configuration
@@ -241,11 +294,20 @@ func AddCommands() {
 		}
 
 		if soft {
-			bot.ReplyLog(m, "Banned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
-		} else {
 			bot.ReplyLog(m, "Softbanned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+		} else {
+			bot.ReplyLog(m, "Banned user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
 		}
 
+		return nil
+	}
+	commands["editdiff"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		halves := strings.SplitN(param, ":", 2)
+		firsthalf, secondhalf := strings.TrimSpace(halves[0]), strings.TrimSpace(halves[1])
+
+		diff := GetEditDifference(firsthalf, secondhalf)
+
+		bot.ReplyLog(m, "Old content: "+firsthalf+"\nNew content: "+secondhalf+"\nDifference:\n"+strings.Join(diff, "\n"))
 		return nil
 	}
 	commands["unban"] = func(bot *Bot, m *discordgo.Message, param string) error {
@@ -440,6 +502,61 @@ func AddCommands() {
 
 		return nil
 	}
+	commands["bonk"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		isAuthorized := false
+
+		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
+			isAuthorized = true
+		}
+
+		var err error
+		if !isAuthorized {
+			isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !isAuthorized {
+			bot.ReplyLog(m, "You do not have permission to use this command.")
+			return nil
+		}
+
+		subparams := strings.SplitN(param, " ", 3)
+		uid, durationS, reason := subparams[0], subparams[1], subparams[2]
+
+		duration, err := strconv.Atoi(durationS)
+		if err != nil {
+			// Blame the user as always
+			bot.ReplyLog(m, "Invalid duration.")
+			return nil
+		}
+
+		userObj, err := bot.Sess.User(uid)
+		if err != nil {
+			return err
+		}
+
+		username := userObj.Username
+
+		caseid, err := bot.CreateBonk(&Infraction{
+			GID: m.GuildID,
+			UID: uid,
+
+			Reason:       reason,
+			ModeratorUID: m.Author.ID,
+			ChannelID:    m.ChannelID,
+		}, false, time.Duration(duration)*time.Second)
+
+		if err != nil {
+			bot.ReplyLog(m, "Failed to bonk user")
+			return err
+		}
+
+		bot.ReplyLog(m, "Bonked user "+username+" (`"+uid+"`)\nCase ID: `"+caseid+"`")
+
+		return nil
+	}
 	commands["list-infractions"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		uid := strings.TrimSpace(param)
 
@@ -492,7 +609,12 @@ func AddCommands() {
 				infos = append(infos, fmt.Sprintf("by <@%s>", infr.ModeratorUID))
 			}
 
-			shownInfraction += "\n-# _  _🛈  "
+			if bot.Sess.Mode == discordgo.ModeDiscord {
+				shownInfraction += "\n-# _  _🛈  "
+			} else {
+				shownInfraction += "\n-# 🛈  "
+
+			}
 			if len(infos) > 0 {
 				shownInfraction += strings.Join(infos, ", ")
 				shownInfraction += " "
@@ -502,10 +624,17 @@ func AddCommands() {
 			shownInfractions = append(shownInfractions, shownInfraction)
 		}
 
+		if len(shownInfractions) == 0 {
+			bot.ReplyLog(m, "That user has no infractions.")
+			return nil
+		}
+
 		_, err = bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
-			Reference:       m.Reference(),
-			AllowedMentions: &discordgo.MessageAllowedMentions{},
-			Content:         strings.Join(shownInfractions, "\n"),
+			Reference: m.Reference(),
+			AllowedMentions: &discordgo.MessageAllowedMentions{
+				Parse: []discordgo.AllowedMentionType{},
+			},
+			Content: strings.Join(shownInfractions, "\n"),
 		})
 
 		return err

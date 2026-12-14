@@ -143,10 +143,12 @@ func (bot *Bot) CreateInfraction(infraction *Infraction) (caseid string, err err
 		// TODO: undo infraction on failure
 		return
 	}
-	err = bot.RecordModlog(modlogID, infraction)
-	if err != nil {
-		// TODO: undo infraction on failure
-		return
+	if modlogID != "" {
+		err = bot.RecordModlog(modlogID, infraction)
+		if err != nil {
+			// TODO: undo infraction on failure
+			return
+		}
 	}
 
 	return
@@ -260,6 +262,10 @@ func (bot *Bot) RecordModlog(modlogID string, infraction *Infraction) error {
 		})
 	}
 
+	if bot.Sess.Mode == discordgo.ModeFluxer {
+		components = nil
+	}
+
 	m, err := bot.Sess.ChannelMessageSendComplex(modlogID, &discordgo.MessageSend{
 		Embeds: []*discordgo.MessageEmbed{
 			&embed,
@@ -286,105 +292,6 @@ func (bot *Bot) RecordModlog(modlogID string, infraction *Infraction) error {
 
 	res.Columns()
 	return nil
-}
-
-func (bot *Bot) CreateBan(infraction *Infraction, severity_override bool, purge_days int) (string, error) {
-	if !severity_override {
-		infraction.Severity = 5
-	}
-	infraction.InfractionType = "ban"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	err = bot.Sess.GuildBanCreateWithReason(infraction.GID, infraction.UID, "Banned by "+infraction.ModeratorUID+": "+infraction.Reason, purge_days)
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
-}
-
-func (bot *Bot) CreateUnban(infraction *Infraction, severity_override bool) (string, error) {
-	if !severity_override {
-		infraction.Severity = 0
-	}
-	infraction.InfractionType = "unban"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	err = bot.Sess.GuildBanDelete(infraction.GID, infraction.UID, discordgo.WithAuditLogReason("Unbanned by "+infraction.ModeratorUID+": "+infraction.Reason))
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
-}
-
-func (bot *Bot) CreateSoftban(infraction *Infraction, severity_override bool, purge_days int) (string, error) {
-	if !severity_override {
-		infraction.Severity = 3
-	}
-	infraction.InfractionType = "softban"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	err = bot.Sess.GuildBanCreateWithReason(infraction.GID, infraction.UID, "Softbanned by "+infraction.ModeratorUID+": "+infraction.Reason, purge_days)
-	if err != nil {
-		return "", err
-	}
-	// TODO: notify mods upon failure
-	err = bot.Sess.GuildBanDelete(infraction.GID, infraction.UID, discordgo.WithAuditLogReason("Softbanned by "+infraction.ModeratorUID+": "+infraction.Reason))
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
-}
-
-func (bot *Bot) CreateKick(infraction *Infraction, severity_override bool) (string, error) {
-	if !severity_override {
-		infraction.Severity = 3
-	}
-	infraction.InfractionType = "kick"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	err = bot.Sess.GuildMemberDelete(infraction.GID, infraction.UID, discordgo.WithAuditLogReason("Kicked by "+infraction.ModeratorUID+": "+infraction.Reason))
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
-}
-
-func (bot *Bot) CreateWarn(infraction *Infraction, severity_override bool) (string, error) {
-	if !severity_override {
-		infraction.Severity = 1
-	}
-	infraction.InfractionType = "warn"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
-}
-
-func (bot *Bot) CreateNote(infraction *Infraction, severity_override bool) (string, error) {
-	if !severity_override {
-		infraction.Severity = 0
-	}
-	infraction.InfractionType = "note"
-
-	caseid, err := bot.CreateInfraction(infraction)
-	if err != nil {
-		return "", err
-	}
-	return caseid, nil
 }
 
 func (bot *Bot) CaseIDOfLogMessage(gid string, channelID string, messageID string) (string, error) {

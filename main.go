@@ -19,14 +19,33 @@ type CommandHandler = func(bot *Bot, m *discordgo.Message, param string) error
 var commands map[string]CommandHandler
 
 func main() {
-	StartBot()
-}
-
-func StartBot() {
 	commands = map[string]CommandHandler{}
 	AddCommands()
 
-	tokenbyte, err := os.ReadFile("TOKEN")
+	x1 := make(chan bool, 1)
+	x2 := make(chan bool, 1)
+
+	go StartBot("discord", x1)
+	go StartBot("fluxer", x2)
+
+	termSignal := make(chan os.Signal, 1)
+	signal.Notify(termSignal, syscall.SIGINT, syscall.SIGTERM)
+	<-termSignal
+
+	x1 <- true
+	x2 <- true
+
+	<-x1
+	<-x2
+}
+
+func StartBot(startMode string, termWait chan bool) {
+	tokenfile := "TOKEN"
+	if startMode != "discord" {
+		tokenfile += "-" + startMode
+	}
+
+	tokenbyte, err := os.ReadFile(tokenfile)
 	if err != nil {
 		log.Fatalf("Error reading token: %s\n", err)
 	}
@@ -38,7 +57,12 @@ func StartBot() {
 		log.Fatalf("Error creating session: %s\n", err)
 	}
 
-	sess.SetupDiscord()
+	switch startMode {
+	case "discord":
+		sess.SetupDiscord()
+	case "fluxer":
+		sess.SetupFluxer("https://fluxer.com")
+	}
 	sess.Identify.Intents = discordgo.IntentsAll
 
 	if err := sess.Open(); err != nil {
@@ -47,14 +71,22 @@ func StartBot() {
 
 	defer sess.Close()
 
+	log.Println("* Created session for: " + startMode)
+
 	Ready(sess)
 
-	x := make(chan os.Signal, 1)
-	signal.Notify(x, syscall.SIGINT, syscall.SIGTERM)
-	<-x
+	<-termWait
+	log.Println("* Stopping: " + startMode)
+	defer func() {
+		// only run when done with everything else
+		termWait <- false
+		log.Println("* Stopped: " + startMode)
+	}()
 }
 
 func Ready(sess *discordgo.Session) {
+	sess.State.MaxMessageCount = 1000
+
 	db, err := sql.Open("sqlite3", "file:Data.db")
 	if err != nil {
 		log.Printf("Failed to open DB: %s\n", err)
@@ -64,9 +96,16 @@ func Ready(sess *discordgo.Session) {
 	bot := &Bot{
 		Sess: sess,
 		DB:   db,
+
+		ResolvesState: &ResolvesState{
+			Resolves: map[string]InfractionResolve{},
+		},
 	}
 
 	sess.AddHandler(func(_ *discordgo.Session, event *discordgo.MessageCreate) {
+		if event.Author.Bot {
+			return
+		}
 		if after, found := strings.CutPrefix(event.Content, "mb!"); found {
 			command := strings.SplitN(after, " ", 2)
 			param := ""
@@ -193,7 +232,7 @@ func Ready(sess *discordgo.Session) {
 			// TODO: create infraction
 			delMessageDaysStr, err := bot.QueryGuildConfig(event.GuildID, "honeypot.delete_message_days")
 			if err != nil {
-				fmt.Printf("Error querying ban purge days: %s\n")
+				fmt.Printf("Error querying ban purge days: %s\n", err)
 				delMessageDaysStr = "0"
 			}
 			if delMessageDaysStr == "" {
@@ -222,4 +261,7 @@ func Ready(sess *discordgo.Session) {
 	})
 
 	InitUnbanModals(bot)
+	InitLogging(bot)
+	InitInfractionsResolve(bot)
+	InitConfigurator(bot)
 }

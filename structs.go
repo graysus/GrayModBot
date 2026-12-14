@@ -2,16 +2,26 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/graysus/discordgo"
 )
 
 type Bot struct {
-	Sess *discordgo.Session
-	DB   *sql.DB
+	Sess      *discordgo.Session
+	DB        *sql.DB
+	configMap *map[string]*ConfigView
+
+	ResolvesState *ResolvesState
+}
+type ResolvesState struct {
+	sync.RWMutex
+	Resolves map[string]InfractionResolve
 }
 
 func (bot *Bot) Reply(m *discordgo.Message, content string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
@@ -47,13 +57,39 @@ func (bot *Bot) QueryGuildConfig(gid string, key string) (value string, err erro
 	return
 }
 
+func (bot *Bot) ModifyGuildConfig(gid string, key string, value string) error {
+	res, err := bot.DB.Query("replace into guild_config (gid, key, value) values (:1, :2, :3)", gid, key, value)
+	if err != nil {
+		return err
+	}
+	defer res.Close()
+
+	return nil
+}
+
 func (bot *Bot) IsAuthorizedInGuild(gid string, uid string, user *discordgo.Member) (bool, error) {
-	if user.Permissions&discordgo.PermissionAdministrator != 0 {
-		return true, nil
+	if bot.Sess.Mode == discordgo.ModeFluxer {
+		roles, err := bot.Sess.GuildRoles(gid)
+		if err != nil {
+			return false, err
+		}
+		for _, role := range roles {
+			if !slices.Contains(user.Roles, role.ID) {
+				continue
+			}
+
+			if role.Permissions&discordgo.PermissionAdministrator != 0 {
+				return true, nil
+			}
+		}
+	} else {
+		if user.Permissions&discordgo.PermissionAdministrator != 0 {
+			return true, nil
+		}
 	}
 
 	guild, err := bot.Sess.State.Guild(gid)
-	if err == discordgo.ErrStateNotFound {
+	if err == discordgo.ErrStateNotFound || (err == nil && guild.OwnerID == "") {
 		guild, err = bot.Sess.Guild(gid)
 	}
 
@@ -66,6 +102,40 @@ func (bot *Bot) IsAuthorizedInGuild(gid string, uid string, user *discordgo.Memb
 	}
 
 	return false, nil
+}
+
+func (bot *Bot) GetUsername(user *discordgo.User) string {
+	if user.Discriminator == "" || user.Discriminator == "0" {
+		return user.Username
+	} else {
+		return user.Username + "#" + user.Discriminator
+	}
+}
+
+func (bot *Bot) GetUsernameByID(id string) (string, error) {
+	user, err := bot.Sess.User(id)
+	if err != nil {
+		return "", err
+	}
+
+	return bot.GetUsername(user), nil
+}
+
+func (bot *Bot) GetMessageLink(message *discordgo.Message) string {
+	uri := discordgo.AddEndChar(bot.Sess.Endpoints.Discord, "/")
+	uri += fmt.Sprintf("channels/%s/%s/%s", message.GuildID, message.ChannelID, message.ID)
+	return uri
+}
+
+func (bot *Bot) GetScopeString() string {
+	switch bot.Sess.Mode {
+	case discordgo.ModeDiscord:
+		return "discord"
+	case discordgo.ModeFluxer:
+		return "fluxer_" + bot.Sess.Instance
+	default:
+		return "unknown_" + strconv.Itoa(bot.Sess.Mode)
+	}
 }
 
 func MatchesList(items []string, commaSeparatedList string) bool {
