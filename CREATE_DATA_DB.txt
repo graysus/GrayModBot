@@ -1,0 +1,45 @@
+create table infractions (
+    gid string not null,
+    uid string not null,
+    caseid string not null,
+    severity int not null,
+    moderator_uid string not null,
+    channel_id string not null,
+    infraction_type string not null,
+    reason string not null,
+    timestamp int not null,
+    duration int not null,
+    constraint c_caseid unique (gid, caseid));
+
+create table temporary_punishments (
+    gid string,
+    uid string,
+    caseid string,
+    start_time int,
+    duration int,
+    infraction_type string,
+    scope string,
+    constraint c_caseid unique (scope, gid, caseid));
+
+create table message_database (
+    gid string not null,
+    channel_id string not null,
+    message_id string not null,
+    uid string not null,
+    time int not null,
+    content string not null,
+    constraint c_id unique (gid, channel_id, message_id));
+
+create table guild_config (
+    gid string not null,
+    key string not null,
+    value string not null,
+    constraint no_duplicate_keys unique (gid, key));
+
+create table infraction_log_messages (
+    gid string not null,
+    caseid string not null,
+    modlog_id string not null,
+    modlog_message_id string not null,
+    constraint c_caseid unique (gid, caseid),
+    constraint c_messageid unique (modlog_id, modlog_message_id));
