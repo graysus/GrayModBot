@@ -220,18 +220,8 @@ func (infr *Infraction) Resolve() *InfractionResolve {
 		GID:            infr.GID,
 		CaseID:         infr.CaseID,
 		InfractionType: infr.InfractionType,
-		StartTime:      time.UnixMilli(int64(infr.Timestamp)),
-	}
-}
-
-func (infr *Infraction) ResolveD(duration time.Duration) *InfractionResolve {
-	return &InfractionResolve{
-		UID:            infr.UID,
-		GID:            infr.GID,
-		CaseID:         infr.CaseID,
-		InfractionType: infr.InfractionType,
-		StartTime:      time.UnixMilli(int64(infr.Timestamp)),
-		Duration:       duration,
+		StartTime:      infr.Timestamp,
+		Duration:       infr.Duration,
 	}
 }
 

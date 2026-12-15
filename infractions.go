@@ -19,7 +19,8 @@ type Infraction struct {
 	InfractionType, Reason string
 
 	Severity  int
-	Timestamp uint64
+	Timestamp time.Time
+	Duration  time.Duration
 }
 
 var ErrUnpopulatedFieldsInfraction error = errors.New("Unpopulated fields for infraction")
@@ -28,7 +29,7 @@ var ErrCaseExists error = errors.New("Case with specified ID already exists")
 func (bot *Bot) GetInfractionByCaseID(gid string, caseid string) (*Infraction, error) {
 	infraction := Infraction{}
 
-	res, err := bot.DB.Query("select uid, severity, moderator_uid, channel_id, infraction_type, reason, timestamp from infractions where gid = :1 and caseid = :2", gid, caseid)
+	res, err := bot.DB.Query("select uid, severity, moderator_uid, channel_id, infraction_type, reason, timestamp, duration from infractions where gid = :1 and caseid = :2", gid, caseid)
 	if err != nil {
 		return nil, err
 	}
@@ -42,10 +43,13 @@ func (bot *Bot) GetInfractionByCaseID(gid string, caseid string) (*Infraction, e
 		return nil, err
 	}
 
-	err = res.Scan(&infraction.UID, &infraction.Severity, &infraction.ModeratorUID, &infraction.ChannelID, &infraction.InfractionType, &infraction.Reason, &infraction.Timestamp)
+	var timestampMillis, durationMillis int64
+	err = res.Scan(&infraction.UID, &infraction.Severity, &infraction.ModeratorUID, &infraction.ChannelID, &infraction.InfractionType, &infraction.Reason, &timestampMillis, &durationMillis)
 	if err != nil {
 		return nil, err
 	}
+	infraction.Timestamp = time.UnixMilli(timestampMillis)
+	infraction.Duration = time.Duration(durationMillis) * time.Millisecond
 
 	infraction.GID = gid
 	infraction.CaseID = caseid
@@ -117,16 +121,16 @@ func (bot *Bot) CreateInfraction(infraction *Infraction) (caseid string, err err
 		}
 	}
 
-	if infraction.Timestamp == 0 {
-		infraction.Timestamp = uint64(time.Now().UnixMilli())
+	if infraction.Timestamp.IsZero() {
+		infraction.Timestamp = time.Now()
 	}
 
 	res, err := bot.DB.Query("insert into infractions "+
-		"(gid, uid, moderator_uid, channel_id, caseid, infraction_type, reason, severity, timestamp) "+
-		"values (:1, :2, :3, :4, :5, :6, :7, :8, :9)",
+		"(gid, uid, moderator_uid, channel_id, caseid, infraction_type, reason, severity, timestamp, duration) "+
+		"values (:1, :2, :3, :4, :5, :6, :7, :8, :9, :10)",
 
 		infraction.GID, infraction.UID, infraction.ModeratorUID, infraction.ChannelID, infraction.CaseID,
-		infraction.InfractionType, infraction.Reason, infraction.Severity, infraction.Timestamp,
+		infraction.InfractionType, infraction.Reason, infraction.Severity, infraction.Timestamp.UnixMilli(), infraction.Duration/time.Millisecond,
 	)
 	if err != nil {
 		return
@@ -178,7 +182,7 @@ func (bot *Bot) RecordModlog(modlogID string, infraction *Infraction) error {
 		modname = modObj.Username
 	}
 
-	timestamp := time.UnixMilli(int64(infraction.Timestamp)).Format(time.RFC3339)
+	timestamp := infraction.Timestamp.Format(time.RFC3339)
 
 	embed := discordgo.MessageEmbed{
 		Title: "Case " + infraction.CaseID,
@@ -198,6 +202,13 @@ func (bot *Bot) RecordModlog(modlogID string, infraction *Infraction) error {
 		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
 			Name:  "Moderator",
 			Value: modname + " (`" + infraction.ModeratorUID + "`)",
+		})
+	}
+
+	if infraction.Duration != 0 {
+		embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
+			Name:  "Duration",
+			Value: FmtDuration(infraction.Duration),
 		})
 	}
 
