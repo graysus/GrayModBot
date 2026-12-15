@@ -217,6 +217,12 @@ func (bot *Bot) RecordModlog(modlogID string, infraction *Infraction) error {
 	case "unban":
 		embed.Color = 0x808080
 		embed.Title += " - Unban"
+	case "tempban":
+		embed.Color = 0xFF5050
+		embed.Title += " - Temporary Ban"
+	case "tempunban":
+		embed.Color = 0x808080
+		embed.Title += " - Temporary Ban Expiry"
 	case "warn":
 		embed.Color = 0xFFFF50
 		embed.Title += " - Warn"

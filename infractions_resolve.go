@@ -54,13 +54,27 @@ func (bot *Bot) GetInfractionResolveByCaseID(gid string, caseid string) (*Infrac
 	return &resolve, nil
 }
 
-func (bot *Bot) DeleteInfractionResolveByCaseID(gid string, caseid string) error {
+func (bot *Bot) DBDeleteInfractionResolveByCaseID(gid string, caseid string) error {
 	res, err := bot.DB.Query("delete from temporary_punishments where gid = :1 and caseid = :2 and scope = :3",
 		gid, caseid, bot.GetScopeString())
 	if err != nil {
 		return err
 	}
 	defer res.Close()
+	return nil
+}
+
+func (bot *Bot) DeleteInfractionResolveByCaseID(gid string, caseid string) error {
+	err := bot.DBDeleteInfractionResolveByCaseID(gid, caseid)
+	if err != nil {
+		return err
+	}
+	rs := bot.ResolvesState
+	rs.Lock()
+	defer rs.Unlock()
+
+	delete(rs.Resolves, caseid)
+
 	return nil
 }
 
@@ -121,6 +135,47 @@ func (bot *Bot) LoadResolve(resolve *InfractionResolve) {
 		bot.ResolvesState.Resolves[resolve.CaseID] = *resolve
 		rs.Unlock()
 	}
+}
+
+func (bot *Bot) GetResolvesOfGuildUser(gid string, uid string) ([]*InfractionResolve, error) {
+	res, err := bot.DB.Query(
+		"select caseid, infraction_type, start_time, duration from temporary_punishments where gid = :1 and uid = :2 and scope = :3",
+		gid, uid, bot.GetScopeString())
+	if err != nil {
+		return nil, err
+	}
+
+	defer res.Close()
+
+	rs := bot.ResolvesState
+
+	rs.Lock()
+	defer rs.Unlock()
+
+	resolves := []*InfractionResolve{}
+
+	for res.Next() {
+		if err := res.Err(); err != nil {
+			return nil, err
+		}
+
+		resolve := &InfractionResolve{
+			GID: gid,
+			UID: uid,
+		}
+		var StartTime, Duration int64
+
+		if err := res.Scan(&resolve.CaseID, &resolve.InfractionType, &StartTime, &Duration); err != nil {
+			return nil, err
+		}
+
+		resolve.StartTime = time.UnixMilli(StartTime)
+		resolve.Duration = time.Millisecond * time.Duration(Duration)
+
+		resolves = append(resolves, resolve)
+	}
+
+	return resolves, nil
 }
 
 func (bot *Bot) LoadAllResolves() error {
@@ -198,6 +253,15 @@ func (bot *Bot) OnResolveExpiry(resolve InfractionResolve) {
 			log.Printf("Error resolving bonk: %s\n", err)
 			return
 		}
+	case "tempban":
+		_, err := bot.CreateTempUnban(&Infraction{
+			GID:    resolve.GID,
+			UID:    resolve.UID,
+			Reason: "Temporary ban expiry (original case " + resolve.CaseID + ")",
+		}, false)
+		if err != nil {
+			log.Printf("Error unbanning: %s\n", err)
+		}
 	}
 }
 
@@ -223,7 +287,7 @@ func InitInfractionsResolve(bot *Bot) {
 
 			for _, resolve := range resolveQueue {
 				delete(rs.Resolves, resolve.CaseID)
-				bot.DeleteInfractionResolveByCaseID(resolve.GID, resolve.CaseID)
+				bot.DBDeleteInfractionResolveByCaseID(resolve.GID, resolve.CaseID)
 			}
 
 			rs.Unlock()

@@ -227,6 +227,7 @@ func AddCommands() {
 	commands["ban"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		isAuthorized := false
 		messagePurge := 7
+		numSeconds := -1
 		soft := false
 
 		if strings.HasPrefix(param, "save ") {
@@ -237,6 +238,27 @@ func AddCommands() {
 		if strings.HasPrefix(param, "soft ") {
 			param, _ = strings.CutPrefix(param, "soft ")
 			soft = true
+		}
+
+		if strings.HasPrefix(param, "days:") {
+			var numDaysS string
+			param, _ = strings.CutPrefix(param, "days:")
+			x := strings.SplitN(param, " ", 2)
+			numDaysS, param = x[0], x[1]
+			numDays, err := strconv.Atoi(numDaysS)
+			if err == nil {
+				numSeconds = numDays * 86400
+			}
+		}
+		if strings.HasPrefix(param, "seconds:") {
+			var numSecondsS string
+			param, _ = strings.CutPrefix(param, "seconds:")
+			x := strings.SplitN(param, " ", 2)
+			numSecondsS, param = x[0], x[1]
+			numSecondsN, err := strconv.Atoi(numSecondsS)
+			if err == nil {
+				numSeconds = numSecondsN
+			}
 		}
 
 		if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
@@ -277,6 +299,15 @@ func AddCommands() {
 				ModeratorUID: m.Author.ID,
 				ChannelID:    m.ChannelID,
 			}, false, messagePurge)
+		} else if numSeconds >= 0 {
+			caseid, err = bot.CreateTempBan(&Infraction{
+				GID: m.GuildID,
+				UID: uid,
+
+				Reason:       reason,
+				ModeratorUID: m.Author.ID,
+				ChannelID:    m.ChannelID,
+			}, false, messagePurge, time.Duration(numSeconds)*time.Second)
 		} else {
 			caseid, err = bot.CreateBan(&Infraction{
 				GID: m.GuildID,

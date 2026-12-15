@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func MatchesList(items []string, commaSeparatedList string) bool {
@@ -35,4 +36,8 @@ func CommaSnowflakeList(item string) []string {
 		}
 	}
 	return items
+}
+
+func FmtDuration(duration time.Duration) string {
+	return duration.String()
 }

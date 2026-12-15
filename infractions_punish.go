@@ -50,6 +50,26 @@ func (bot *Bot) CreateBan(infraction *Infraction, severity_override bool, purge_
 	return caseid, nil
 }
 
+func (bot *Bot) CreateTempBan(infraction *Infraction, severity_override bool, purge_days int, duration time.Duration) (string, error) {
+	if !severity_override {
+		infraction.Severity = 4
+	}
+	infraction.InfractionType = "tempban"
+	caseid, err := bot.CreateInfraction(infraction)
+	if err != nil {
+		return "", err
+	}
+	err = bot.Sess.GuildBanCreateWithReason(infraction.GID, infraction.UID, "Tempbanned by "+infraction.ModeratorUID+" for "+FmtDuration(duration)+": "+infraction.Reason, purge_days)
+	if err != nil {
+		return "", err
+	}
+	_, err = bot.CreateInfractionResolve(infraction.ResolveD(duration))
+	if err != nil {
+		return "", err
+	}
+	return caseid, nil
+}
+
 func (bot *Bot) CreateUnban(infraction *Infraction, severity_override bool) (string, error) {
 	if !severity_override {
 		infraction.Severity = 0
@@ -64,6 +84,36 @@ func (bot *Bot) CreateUnban(infraction *Infraction, severity_override bool) (str
 	if err != nil {
 		return "", err
 	}
+
+	// look for existing ban expiries and remove them
+	resolves, err := bot.GetResolvesOfGuildUser(infraction.GID, infraction.UID)
+	for _, i := range resolves {
+		if i.InfractionType == "tempban" {
+			// remove the infraction
+			bot.DeleteInfractionResolveByCaseID(i.GID, i.CaseID)
+		}
+	}
+
+	return caseid, nil
+}
+
+// Should not be used outside of ban expiry
+func (bot *Bot) CreateTempUnban(infraction *Infraction, severity_override bool) (string, error) {
+	if !severity_override {
+		infraction.Severity = 0
+	}
+	infraction.InfractionType = "tempunban"
+
+	caseid, err := bot.CreateInfraction(infraction)
+	if err != nil {
+		return "", err
+	}
+	err = bot.Sess.GuildBanDelete(infraction.GID, infraction.UID, discordgo.WithAuditLogReason(infraction.Reason))
+	if err != nil {
+		return "", err
+	}
+	// the infraction is already removed by the expiry code
+
 	return caseid, nil
 }
 
