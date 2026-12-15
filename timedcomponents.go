@@ -47,6 +47,43 @@ func CreateModalID(callback func(bot *Bot, inter *discordgo.InteractionCreate, d
 	return modid
 }
 
+func (bot *Bot) SimpleInputModal(i *discordgo.Interaction, title, label, description, defvalue string, callback func(i *discordgo.InteractionCreate, s string)) error {
+	modid := CreateModalID(func(bot *Bot, i2 *discordgo.InteractionCreate, data *discordgo.ModalSubmitInteractionData) {
+		lbl, ok := data.Components[0].(*discordgo.Label)
+		if !ok {
+			return
+		}
+		txt, ok := lbl.Component.(*discordgo.TextInput)
+		if !ok {
+			return
+		}
+		callback(i2, txt.Value)
+	})
+
+	// create modal
+	falsevalue := false
+	return bot.Sess.InteractionRespond(i, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseModal,
+		Data: &discordgo.InteractionResponseData{
+			CustomID: modid,
+			Title:    title,
+			Components: []discordgo.MessageComponent{
+				discordgo.Label{
+					Label:       label,
+					Description: description,
+					Component: discordgo.TextInput{
+						CustomID:  "unban_reason",
+						Style:     discordgo.TextInputShort,
+						Required:  &falsevalue,
+						MaxLength: 250,
+						Value:     defvalue,
+					},
+				},
+			},
+		},
+	})
+}
+
 func TimedComponentsStartup() {
 	timedComponentsMgr = TimedComponentsManager{
 		components: map[string]ActiveTimedComponent{},

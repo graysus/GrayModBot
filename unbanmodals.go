@@ -48,72 +48,43 @@ func InitUnbanModals(bot *Bot) {
 					return
 				}
 
-				modid := CreateModalID(func(bot *Bot, i2 *discordgo.InteractionCreate, data *discordgo.ModalSubmitInteractionData) {
-					lbl, ok := data.Components[0].(*discordgo.Label)
-					if !ok {
-						return
-					}
-					txt, ok := lbl.Component.(*discordgo.TextInput)
-					if !ok {
-						return
-					}
-					reason := txt.Value
+				err = bot.SimpleInputModal(i.Interaction,
+					"Unban "+userdata.Username+" ("+infr.UID+")",
+					"Reason for unban:", "", "",
+					func(i2 *discordgo.InteractionCreate, reason string) {
+						caseid, err := bot.CreateUnban(&Infraction{
+							UID: infr.UID,
+							GID: infr.GID,
 
-					caseid, err := bot.CreateUnban(&Infraction{
-						UID: infr.UID,
-						GID: infr.GID,
+							Reason:       reason,
+							ChannelID:    i.ChannelID,
+							ModeratorUID: i2.Member.User.ID,
+						}, false)
 
-						Reason:       reason,
-						ChannelID:    i.ChannelID,
-						ModeratorUID: i2.Member.User.ID,
-					}, false)
+						if err != nil {
+							fmt.Printf("Error unbanning member due to button: %s\n", err)
+							return
+						}
 
-					if err != nil {
-						fmt.Printf("Error unbanning member due to button: %s\n", err)
-						return
-					}
-
-					err = bot.Sess.InteractionRespond(i2.Interaction, &discordgo.InteractionResponse{
-						Type: discordgo.InteractionResponseChannelMessageWithSource,
-						Data: &discordgo.InteractionResponseData{
-							Content: "Unbanned user with reason (Case ID `" + caseid + "`): " + reason,
-							Flags:   discordgo.MessageFlagsEphemeral,
-						},
-					})
-					if err != nil {
-						fmt.Printf("Error sending success response: %s\n", err)
-					}
-					_, err = bot.Sess.ChannelMessageEditComplex(&discordgo.MessageEdit{
-						Components: bot.CreateUnbanButton(true),
-						Channel:    i.ChannelID,
-						ID:         i.Message.ID,
-					})
-					if err != nil {
-						fmt.Printf("Error disabling unban button: %s\n", err)
-					}
-				})
-
-				// create modal
-				falsevalue := false
-				err = bot.Sess.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-					Type: discordgo.InteractionResponseModal,
-					Data: &discordgo.InteractionResponseData{
-						CustomID: modid,
-						Title:    "Unban " + userdata.Username + " (" + infr.UID + ")",
-						Components: []discordgo.MessageComponent{
-							discordgo.Label{
-								Label:       "Reason for unban:",
-								Description: "",
-								Component: discordgo.TextInput{
-									CustomID:  "unban_reason",
-									Style:     discordgo.TextInputShort,
-									Required:  &falsevalue,
-									MaxLength: 250,
-								},
+						err = bot.Sess.InteractionRespond(i2.Interaction, &discordgo.InteractionResponse{
+							Type: discordgo.InteractionResponseChannelMessageWithSource,
+							Data: &discordgo.InteractionResponseData{
+								Content: "Unbanned user with reason (Case ID `" + caseid + "`): " + reason,
+								Flags:   discordgo.MessageFlagsEphemeral,
 							},
-						},
-					},
-				})
+						})
+						if err != nil {
+							fmt.Printf("Error sending success response: %s\n", err)
+						}
+						_, err = bot.Sess.ChannelMessageEditComplex(&discordgo.MessageEdit{
+							Components: bot.CreateUnbanButton(true),
+							Channel:    i.ChannelID,
+							ID:         i.Message.ID,
+						})
+						if err != nil {
+							fmt.Printf("Error disabling unban button: %s\n", err)
+						}
+					})
 				if err != nil {
 					log.Printf("Error sending response: %s\n", err)
 					return

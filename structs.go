@@ -136,3 +136,26 @@ func (bot *Bot) GetScopeString() string {
 		return "unknown_" + strconv.Itoa(bot.Sess.Mode)
 	}
 }
+
+func (bot *Bot) ChannelMessageWithSource(inter *discordgo.Interaction, data *discordgo.InteractionResponseData) error {
+	return bot.Sess.InteractionRespond(inter, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: data,
+	})
+}
+func (bot *Bot) EphemeralResponse(inter *discordgo.Interaction, s string) error {
+	return bot.ChannelMessageWithSource(inter, &discordgo.InteractionResponseData{
+		Content: s,
+		Flags:   discordgo.MessageFlagsEphemeral,
+	})
+}
+
+func (bot *Bot) EphemeralResponseLog(inter *discordgo.Interaction, s string) {
+	err := bot.ChannelMessageWithSource(inter, &discordgo.InteractionResponseData{
+		Content: s,
+		Flags:   discordgo.MessageFlagsEphemeral,
+	})
+	if err != nil {
+		log.Printf("Error sending response: %s\n", err)
+	}
+}

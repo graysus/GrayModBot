@@ -3,8 +3,8 @@ package main
 // TODO (for all multiselects): Handle if number of selected options is over 25
 
 import (
-	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/graysus/discordgo"
@@ -307,38 +307,56 @@ func (h ConfigTabHoneypot) Body(bot *Bot, cfg *ConfigView) []discordgo.MessageCo
 		})
 
 	if honeypotAction == "ban" || honeypotAction == "softban" {
-		// Number of days "select"
-		// TODO: Use modal for number of days input
+		// Number of days input
 		deleteMessageDays, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.delete_message_days")
 		if err != nil {
 			log.Printf("Error querying guild config: %s\n", err)
-			roleBypassIDList = ""
+			deleteMessageDays = ""
 		}
 		deleteMessageDays = strings.TrimSpace(deleteMessageDays)
 
 		cmpts = append(cmpts,
 			discordgo.TextDisplay{
-				Content: "Use the following command to set the number of days to purge:\n`mb!config set honeypot.delete_message_days <number of days>`",
+				Content: "Purge messages\n-# When a user is banned by honeypot, choose how many days of their messages should be purged.",
 			},
-			discordgo.TextDisplay{
-				Content: fmt.Sprintf("Current value: **%s**", deleteMessageDays),
+			discordgo.ActionsRow{
+				Components: []discordgo.MessageComponent{
+					discordgo.Button{
+						Emoji: &discordgo.ComponentEmoji{
+							Name: "✏️",
+						},
+						Style:    discordgo.SecondaryButton,
+						Label:    deleteMessageDays,
+						CustomID: "configurator-content-edit-purge",
+					},
+				},
 			})
+
 	}
 	if honeypotAction == "send_message" {
-		// TODO: Use modal for message input
+		// Message input
 		messageToSend, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.message")
 		if err != nil {
 			log.Printf("Error querying guild config: %s\n", err)
-			roleBypassIDList = ""
+			messageToSend = ""
 		}
 		messageToSend = strings.TrimSpace(messageToSend)
 
 		cmpts = append(cmpts,
 			discordgo.TextDisplay{
-				Content: "Use the following command to set the honeypot message:\n`mb!config set honeypot.message <message to send>`",
+				Content: "Honeypot message\n-# Configure the message to send when the user triggers the honeypot.",
 			},
-			discordgo.TextDisplay{
-				Content: fmt.Sprintf("Current value: **%s**", messageToSend),
+			discordgo.ActionsRow{
+				Components: []discordgo.MessageComponent{
+					discordgo.Button{
+						Emoji: &discordgo.ComponentEmoji{
+							Name: "✏️",
+						},
+						Style:    discordgo.SecondaryButton,
+						Label:    "Edit message",
+						CustomID: "configurator-content-edit-message",
+					},
+				},
 			})
 	}
 
@@ -374,6 +392,59 @@ func (h ConfigTabHoneypot) OnComponent(bot *Bot, cfg *ConfigView, event *discord
 			return
 		}
 		cfg.SendRefreshInteraction(bot, event.Interaction)
+	}
+	if data.CustomID == "configurator-content-edit-purge" {
+		deleteMessageDays, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.delete_message_days")
+		if err != nil {
+			log.Printf("Error querying guild config: %s\n", err)
+			deleteMessageDays = ""
+		}
+		deleteMessageDays = strings.TrimSpace(deleteMessageDays)
+
+		err = bot.SimpleInputModal(event.Interaction, "Edit value", "Edit config value", "", deleteMessageDays,
+			func(i *discordgo.InteractionCreate, s string) {
+				if n, err := strconv.ParseInt(s, 10, 64); err != nil || n < 0 || n > 7 {
+					bot.EphemeralResponseLog(i.Interaction, "Value must be a number between 0 and 7.")
+					return
+				}
+
+				err := bot.ModifyGuildConfig(event.GuildID, "honeypot.delete_message_days", s)
+				if err != nil {
+					log.Printf("Error modifying guild config: %s\n", err)
+					return
+				}
+				err = cfg.SendRefreshInteraction(bot, i.Interaction)
+				if err != nil {
+					log.Printf("Error responding: %s\n", err)
+				}
+			})
+		if err != nil {
+			log.Printf("Error responding with modal: %s\n", err)
+		}
+	}
+	if data.CustomID == "configurator-content-edit-message" {
+		deleteMessageDays, err := bot.QueryGuildConfig(cfg.msg.GuildID, "honeypot.message")
+		if err != nil {
+			log.Printf("Error querying guild config: %s\n", err)
+			deleteMessageDays = ""
+		}
+		deleteMessageDays = strings.TrimSpace(deleteMessageDays)
+
+		err = bot.SimpleInputModal(event.Interaction, "Edit value", "Edit config value", "", deleteMessageDays,
+			func(i *discordgo.InteractionCreate, s string) {
+				err := bot.ModifyGuildConfig(event.GuildID, "honeypot.message", s)
+				if err != nil {
+					log.Printf("Error modifying guild config: %s\n", err)
+					return
+				}
+				err = cfg.SendRefreshInteraction(bot, i.Interaction)
+				if err != nil {
+					log.Printf("Error responding: %s\n", err)
+				}
+			})
+		if err != nil {
+			log.Printf("Error responding with modal: %s\n", err)
+		}
 	}
 }
 
