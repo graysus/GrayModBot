@@ -198,41 +198,6 @@ func AddCommands() {
 		return nil
 	}
 
-	commands["set"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		command := strings.SplitN(param, " ", 2)
-		key, value := command[0], command[1]
-
-		res, err := bot.DB.Query("replace into messages (key, value) values (:1, :2)", key, value)
-		if err != nil {
-			return err
-		}
-		defer res.Close()
-
-		res.Columns()
-		return nil
-	}
-
-	commands["get"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		res, err := bot.DB.Query("select value from messages where key = :1", param)
-		if err != nil {
-			return err
-		}
-		defer res.Close()
-
-		if !res.Next() {
-			bot.ReplyLog(m, "No such message")
-			return nil
-		}
-
-		var msg string
-		if err := res.Scan(&msg); err != nil {
-			return err
-		}
-
-		_, err = bot.Reply(m, msg)
-		return err
-	}
-
 	commands["permbits"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		channel, err := bot.Sess.GuildChannels(m.GuildID)
 
@@ -280,7 +245,7 @@ func AddCommands() {
 			return err
 		}
 
-		bot.ReplyLog(m, "Success lmao")
+		bot.ReplyLog(m, "Success")
 
 		return nil
 	}
@@ -314,23 +279,21 @@ func AddCommands() {
 		}
 		subcommand, subparam := command[0], command[1]
 
+		prsr := NewCommandParser(bot, m.GuildID, subparam)
+
 		switch strings.ToLower(subcommand) {
 		case "get", "query":
-			key := subparam
+			prsr.Parse()
 
-			res, err := bot.DB.Query("select value from guild_config where gid = :1 and key = :2", m.GuildID, key)
+			var key string
+			err, msg := prsr.ScanPos(&key)
 			if err != nil {
-				return err
-			}
-			defer res.Close()
-
-			if !res.Next() {
-				bot.ReplyLog(m, "Configuration value is unset.")
+				bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
 				return nil
 			}
 
-			var value string
-			if err := res.Scan(&value); err != nil {
+			value, err := bot.QueryGuildConfig(m.GuildID, key)
+			if err != nil {
 				return err
 			}
 
@@ -339,28 +302,98 @@ func AddCommands() {
 			return nil
 
 		case "set":
-			subparams := strings.SplitN(subparam, " ", 2)
-			key, value := subparams[0], subparams[1]
+			roleMode := false
+			userMode := false
+			channelMode := false
+
+			prsr.AddOption("-role", &roleMode)
+			prsr.AddOption("-user", &userMode)
+			prsr.AddOption("-channel", &channelMode)
+			prsr.Parse()
+
+			var key, value string
+			err, msg := prsr.ScanPos(&key)
+			if err != nil {
+				bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
+				return nil
+			}
+
+			switch {
+			case roleMode:
+				var role *discordgo.Role
+				ids := []string{}
+				for {
+					err, msg := prsr.ScanPos(&role)
+					if err == ErrNoArguments {
+						break
+					}
+					if err != nil {
+						bot.ReplyLog(m, fmt.Sprintf("While parsing roles: %s", msg))
+						return nil
+					}
+					ids = append(ids, role.ID)
+				}
+
+				value = strings.Join(ids, ", ")
+			case userMode:
+				var user *discordgo.User
+				ids := []string{}
+				for {
+					err, msg := prsr.ScanPos(&user)
+					if err == ErrNoArguments {
+						break
+					}
+					if err != nil {
+						bot.ReplyLog(m, fmt.Sprintf("While parsing users: %s", msg))
+						return nil
+					}
+					ids = append(ids, user.ID)
+				}
+
+				value = strings.Join(ids, ", ")
+			case channelMode:
+				var channel *discordgo.Channel
+				ids := []string{}
+				for {
+					err, msg := prsr.ScanPos(&channel)
+					if err == ErrNoArguments {
+						break
+					}
+					if err != nil {
+						bot.ReplyLog(m, fmt.Sprintf("While parsing channels: %s", msg))
+						return nil
+					}
+					ids = append(ids, channel.ID)
+				}
+
+				value = strings.Join(ids, ", ")
+
+			default:
+				value = prsr.RemainingString()
+			}
 
 			if strings.Contains(key, "`") {
 				bot.ReplyLog(m, "Disallowed character found in key.")
 				return nil
 			}
 
-			res, err := bot.DB.Query("replace into guild_config (gid, key, value) values (:1, :2, :3)", m.GuildID, key, value)
-			if err != nil {
+			if err := bot.ModifyGuildConfig(m.GuildID, key, value); err != nil {
 				return err
 			}
-			defer res.Close()
-
-			res.Columns()
 
 			shownValue := strings.ReplaceAll(value, "`", "`\\``")
 			bot.ReplyLog(m, "`"+key+"="+shownValue+"`")
 			return nil
 
 		case "unset", "delete", "del":
-			key := subparam
+			prsr.Parse()
+
+			var key string
+			err, msg := prsr.ScanPos(&key)
+			if err != nil {
+				bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
+				return nil
+			}
 
 			res, err := bot.DB.Query("delete from guild_config where gid = :1 and key = :2", m.GuildID, key)
 			if err != nil {
@@ -373,6 +406,17 @@ func AddCommands() {
 			bot.ReplyLog(m, "Key "+key+" unset.")
 
 		case "view", "all":
+			prsr.Parse()
+
+			prefix := ""
+			err, msg := prsr.ScanPos(&prefix)
+			if err == ErrNoArguments {
+				prefix = ""
+			} else if err != nil {
+				bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
+				return nil
+			}
+
 			res, err := bot.DB.Query("select key, value from guild_config where gid = :1", m.GuildID)
 			if err != nil {
 				return err
@@ -388,6 +432,10 @@ func AddCommands() {
 				var key, value string
 				if err := res.Scan(&key, &value); err != nil {
 					return err
+				}
+
+				if !strings.HasPrefix(key, prefix) {
+					continue
 				}
 
 				shownValue := strings.ReplaceAll(value, "```", "[''']")

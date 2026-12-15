@@ -46,9 +46,8 @@ func (h ConfigTabGeneral) ModifyEmbed(embed *discordgo.MessageEmbed, bot *Bot, c
 		Name: "Bot admin roles",
 		Value: "-# Roles that are allowed to change configuration.\n" +
 			"-# Note that admins and the owner are always able to modify configuration.\n" +
-			"`mb!config set config.allowed_roles <roles>`\n" +
-			"`<roles>` is a comma-separated list of all role IDs.\n\n" +
-			"Example value: `1581081027697319976,1581081053987213472`\n" +
+			"`mb!config set config.allowed_roles -role <roles>`\n\n" +
+			"Example value: `@Admin / 1581081027697319976, @Config access / 1581081053987213472`\n" +
 			"Current value: `" + allowedConfigRoles + "`",
 	})
 }
@@ -123,9 +122,8 @@ func (h ConfigTabHoneypot) ModifyEmbed(embed *discordgo.MessageEmbed, bot *Bot, 
 	embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
 		Name: "Honeypot channel",
 		Value: "-# The channel for the honeypot\n" +
-			"`mb!config set honeypot.channel <channel>`\n" +
-			"`<channel>` is the ID of the channel.\n\n" +
-			"Example value: `1581080861628043355`\n" +
+			"`mb!config set honeypot.channel -channel <channel>`\n\n" +
+			"Example value: `#honeypot / 1581080861628043355`\n" +
 			"Current value: `" + honeypotChannel + "`",
 	})
 
@@ -140,9 +138,8 @@ func (h ConfigTabHoneypot) ModifyEmbed(embed *discordgo.MessageEmbed, bot *Bot, 
 		Name: "Bypass roles",
 		Value: "-# Roles exempt from the honeypot\n" +
 			"-# Note that admins and the owner are exempt.\n" +
-			"`mb!config set honeypot.allowed_roles <roles>`\n" +
-			"`<roles>` is a comma-separated list of all role IDs.\n\n" +
-			"Example value: `1581081027697319976,1581081053987213472`\n" +
+			"`mb!config set honeypot.allowed_roles -role <roles>`\n\n" +
+			"Example value: `@Admin / 1581081027697319976, @Moderator / 1581081053987213472`\n" +
 			"Current value: `" + allowedHoneypotRoles + "`",
 	})
 
@@ -402,9 +399,8 @@ func (h ConfigTabLogging) ModifyEmbed(embed *discordgo.MessageEmbed, bot *Bot, c
 	embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
 		Name: "Logging channel",
 		Value: "-# Where you want logs to be displayed\n" +
-			"`mb!config set logging.log <channel>`\n" +
-			"`<channel>` is the ID of the channel.\n\n" +
-			"Example value: `1581080861628043355`\n" +
+			"`mb!config set logging.log -channel <channel>`\n\n" +
+			"Example value: `#log / 1581447922044641340`\n" +
 			"Current value: `" + loggingChannel + "`",
 	})
 
@@ -418,9 +414,8 @@ func (h ConfigTabLogging) ModifyEmbed(embed *discordgo.MessageEmbed, bot *Bot, c
 	embed.Fields = append(embed.Fields, &discordgo.MessageEmbedField{
 		Name: "Moderation log channel",
 		Value: "-# Where you want recorded infractions to be logged\n" +
-			"`mb!config set moderator.log <channel>`\n" +
-			"`<channel>` is the ID of the channel.\n\n" +
-			"Example value: `1581080861628043355`\n" +
+			"`mb!config set moderator.log -channel <channel>`\n\n" +
+			"Example value: `#moderator-log / 1581123723589714160`\n" +
 			"Current value: `" + modlogChannel + "`",
 	})
 }
