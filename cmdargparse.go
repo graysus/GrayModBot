@@ -274,19 +274,23 @@ func ScanValue(bot *Bot, input string, guildContext string, outputA any) (error,
 			*output = u
 		} else if guildContext != "" {
 			// Method 3. Username
-			*output = nil
-			mems, err := bot.Sess.GuildMembersSearch(guildContext, input, 25)
-			if err != nil {
-				return err, ""
-			}
+			nonePassed := true
 
-			for _, i := range mems {
-				if i.User.Username == input {
-					*output = i.User
+			if nonePassed && bot.Sess.Mode != discordgo.ModeFluxer {
+				mems, err := bot.Sess.GuildMembersSearch(guildContext, input, 25)
+				if err != nil {
+					return err, ""
+				}
+
+				for _, i := range mems {
+					if i.User.Username == input {
+						*output = i.User
+						nonePassed = false
+					}
 				}
 			}
 
-			if *output == nil {
+			if nonePassed {
 				return ErrInvalidValue, "could not find user with name " + input
 			}
 		} else {
