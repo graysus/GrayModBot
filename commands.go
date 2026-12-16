@@ -88,6 +88,11 @@ func AddCommands() {
 	}
 
 	commands["permbits"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		if m.GuildID == "" {
+			bot.ReplyLog(m, "This command must be used in a server.")
+			return nil
+		}
+
 		channel, err := bot.Sess.GuildChannels(m.GuildID)
 
 		if err != nil {
@@ -121,7 +126,12 @@ func AddCommands() {
 		return nil
 	}
 
-	commands["mutecheck"] = func(bot *Bot, m *discordgo.Message, param string) error {
+	commands["debug mutecheck"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		if m.GuildID == "" {
+			bot.ReplyLog(m, "This command must be used in a server.")
+			return nil
+		}
+
 		muteroleID := param
 
 		muterole, err := bot.Sess.GuildRole(m.GuildID, muteroleID)
@@ -140,6 +150,11 @@ func AddCommands() {
 	}
 
 	commands["config"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		if m.GuildID == "" {
+			bot.ReplyLog(m, "This command must be used in a server.")
+			return nil
+		}
+
 		// check if user is allowed to modify configuration
 		isAuthorized := false
 
@@ -358,6 +373,11 @@ func AddCommands() {
 		return nil
 	}
 	commands["list-infractions"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		if m.GuildID == "" {
+			bot.ReplyLog(m, "This command must be used in a server.")
+			return nil
+		}
+
 		prsr := NewCommandParser(bot, m.GuildID, param)
 
 		err, msg := prsr.Parse()

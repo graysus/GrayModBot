@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -70,6 +71,10 @@ func (bot *Bot) ModifyGuildConfig(gid string, key string, value string) error {
 }
 
 func (bot *Bot) IsAuthorizedInGuild(gid string, uid string, user *discordgo.Member) (bool, error) {
+	if gid == "" {
+		return false, errors.New("Must be used in a server.")
+	}
+
 	if bot.Sess.Mode == discordgo.ModeFluxer {
 		roles, err := bot.Sess.GuildRoles(gid)
 		if err != nil {

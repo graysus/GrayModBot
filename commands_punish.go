@@ -11,6 +11,11 @@ import (
 )
 
 func AssignPunishment(punishment string, bot *Bot, m *discordgo.Message, param string) error {
+	if m.GuildID == "" {
+		bot.ReplyLog(m, "This command must be used in a server.")
+		return nil
+	}
+
 	isAuthorized := false
 
 	if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {

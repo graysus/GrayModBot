@@ -99,6 +99,11 @@ func (cfg *ConfigView) SendRefreshInteraction(bot *Bot, inter *discordgo.Interac
 
 func AddConfigurator() {
 	commands["configurator"] = func(bot *Bot, m *discordgo.Message, param string) error {
+		if m.GuildID == "" {
+			bot.ReplyLog(m, "This command must be used in a server.")
+			return nil
+		}
+
 		// check if user is allowed to modify configuration
 		isAuthorized := false
 
