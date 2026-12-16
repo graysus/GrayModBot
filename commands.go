@@ -1,129 +1,18 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/graysus/discordgo"
 )
 
-func AssignPunishment(punishment string, bot *Bot, m *discordgo.Message, param string) error {
-	isAuthorized := false
-
-	if m.Member.Permissions&discordgo.PermissionBanMembers != 0 {
-		isAuthorized = true
-	}
-
-	var err error
-	if !isAuthorized {
-		isAuthorized, err = bot.IsAuthorizedInGuild(m.GuildID, m.Author.ID, m.Member)
-		if err != nil {
-			return err
-		}
-	}
-
-	if !isAuthorized {
-		bot.ReplyLog(m, "You do not have permission to use this command.")
-		return nil
-	}
-
-	prsr := NewCommandParser(bot, m.GuildID, param)
-
-	nopresent := false
-	durationPresent := false
-	bansave := false
-
-	purgeDays := 7
-	infrDuration := time.Duration(0)
-	verb := ""
-
-	switch punishment {
-	case "ban":
-		prsr.AddOptionVal("-purge-days", &nopresent, &purgeDays)
-		prsr.AddOption("-save", &bansave)
-		prsr.AddOptionVal("-d", &durationPresent, &infrDuration)
-		prsr.AddOptionVal("-duration", &durationPresent, &infrDuration)
-		verb = "Banned"
-	case "softban":
-		prsr.AddOptionVal("-purge-days", &nopresent, &purgeDays)
-		verb = "Softbanned"
-	case "unban":
-		verb = "Unbanned"
-	case "kick":
-		verb = "Kicked"
-	case "warn":
-		verb = "Warned"
-	case "note":
-		verb = "Added note to"
-	case "bonk":
-		prsr.AddOptionVal("-d", &durationPresent, &infrDuration)
-		prsr.AddOptionVal("-duration", &durationPresent, &infrDuration)
-		verb = "Bonked"
-	}
-
-	err, msg := prsr.Parse()
-	if err != nil {
-		bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
-		return nil
-	}
-
-	var user *discordgo.User = nil
-
-	if err, msg := prsr.ScanPos(&user); err != nil {
-		bot.ReplyLog(m, fmt.Sprintf("%s: %s", err, msg))
-		return nil
-	}
-
-	if user == nil {
-		return errors.New("user is nil")
-	}
-
-	if punishment == "ban" && durationPresent {
-		punishment = "tempban"
-		verb = "Tempbanned"
-	}
-
-	if bansave {
-		purgeDays = 0
-	}
-
-	reason := prsr.RemainingString()
-
-	caseid, err := bot.CreatePunishment(&Infraction{
-		GID:          m.GuildID,
-		UID:          user.ID,
-		ModeratorUID: m.Author.ID,
-		ChannelID:    m.ChannelID,
-
-		InfractionType: punishment,
-		Reason:         reason,
-
-		Duration: infrDuration,
-	}, false, purgeDays)
-
-	if err != nil {
-		return err
-	}
-
-	_, err = bot.Sess.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{
-		Reference: m.Reference(),
-		AllowedMentions: &discordgo.MessageAllowedMentions{
-			Parse:       []discordgo.AllowedMentionType{},
-			RepliedUser: true,
-		},
-
-		Content: fmt.Sprintf("%s user <@%s> (ID `%s`)\nCase ID: ||`%s`||", verb, user.ID, user.ID, caseid),
-	})
-
-	return err
-}
-
 func AddCommands() {
 	AddConfigurator()
+	AddCommandsPunish()
+
 	commands["hello"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		bot.ReplyLog(m, "Hello, world!")
 		return nil
@@ -468,25 +357,6 @@ func AddCommands() {
 		bot.ReplyLog(m, "Old content: "+firsthalf+"\nNew content: "+secondhalf+"\nDifference:\n"+strings.Join(diff, "\n"))
 		return nil
 	}
-
-	commands["ban"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("ban", bot, m, param)
-	}
-	commands["unban"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("unban", bot, m, param)
-	}
-	commands["warn"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("warn", bot, m, param)
-	}
-	commands["note"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("note", bot, m, param)
-	}
-	commands["kick"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("kick", bot, m, param)
-	}
-	commands["bonk"] = func(bot *Bot, m *discordgo.Message, param string) error {
-		return AssignPunishment("bonk", bot, m, param)
-	}
 	commands["list-infractions"] = func(bot *Bot, m *discordgo.Message, param string) error {
 		prsr := NewCommandParser(bot, m.GuildID, param)
 
@@ -601,4 +471,29 @@ func AddCommands() {
 
 		return err
 	}
+}
+
+func InitSlash(bot *Bot) {
+	if bot.Sess.Mode == discordgo.ModeFluxer {
+		return
+	}
+
+	bot.commandHandlers = map[string]SlashCommandHandler{}
+	bot.Sess.AddHandler(func(_ *discordgo.Session, inter *discordgo.InteractionCreate) {
+		if inter.Type == discordgo.InteractionApplicationCommand {
+			if hand, ok := bot.commandHandlers[inter.ApplicationCommandData().Name]; ok {
+				hand(bot, inter.Interaction)
+			} else {
+				bot.Sess.InteractionRespond(inter.Interaction, &discordgo.InteractionResponse{
+					Type: discordgo.InteractionResponseChannelMessageWithSource,
+					Data: &discordgo.InteractionResponseData{
+						Content: "Command not implemented. Please report this!",
+					},
+				})
+				fmt.Println("Command not implemented: " + inter.ApplicationCommandData().Name + ".")
+			}
+		}
+	})
+
+	InitSlashPunish(bot)
 }

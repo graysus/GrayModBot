@@ -12,9 +12,10 @@ import (
 )
 
 type Bot struct {
-	Sess      *discordgo.Session
-	DB        *sql.DB
-	configMap *map[string]*ConfigView
+	Sess            *discordgo.Session
+	DB              *sql.DB
+	configMap       *map[string]*ConfigView
+	commandHandlers map[string]SlashCommandHandler
 
 	ResolvesState *ResolvesState
 }
@@ -22,6 +23,8 @@ type ResolvesState struct {
 	sync.RWMutex
 	Resolves map[string]InfractionResolve
 }
+
+type SlashCommandHandler = func(bot *Bot, inter *discordgo.Interaction) error
 
 func (bot *Bot) Reply(m *discordgo.Message, content string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
 	return bot.Sess.ChannelMessageSendReply(m.ChannelID, content, m.Reference(), options...)
@@ -143,6 +146,28 @@ func (bot *Bot) ChannelMessageWithSource(inter *discordgo.Interaction, data *dis
 		Data: data,
 	})
 }
+
+func (bot *Bot) Response(inter *discordgo.Interaction, s string, ephemeral bool) error {
+	return bot.ChannelMessageWithSource(inter, &discordgo.InteractionResponseData{
+		Content: s,
+		Flags:   discordgo.MessageFlagsEphemeral,
+	})
+}
+
+func (bot *Bot) ResponseLog(inter *discordgo.Interaction, s string, ephemeral bool) {
+	ephFlag := discordgo.MessageFlags(0)
+	if ephemeral {
+		ephFlag |= discordgo.MessageFlagsEphemeral
+	}
+	err := bot.ChannelMessageWithSource(inter, &discordgo.InteractionResponseData{
+		Content: s,
+		Flags:   ephFlag,
+	})
+	if err != nil {
+		log.Printf("Error sending response: %s\n", err)
+	}
+}
+
 func (bot *Bot) EphemeralResponse(inter *discordgo.Interaction, s string) error {
 	return bot.ChannelMessageWithSource(inter, &discordgo.InteractionResponseData{
 		Content: s,
@@ -157,5 +182,15 @@ func (bot *Bot) EphemeralResponseLog(inter *discordgo.Interaction, s string) {
 	})
 	if err != nil {
 		log.Printf("Error sending response: %s\n", err)
+	}
+}
+
+func (bot *Bot) AddAppCommand(hndl SlashCommandHandler, cmd *discordgo.ApplicationCommand) {
+	if cmd == nil {
+		panic("Command is set to nil")
+	}
+	bot.commandHandlers[cmd.Name] = hndl
+	if _, err := bot.Sess.ApplicationCommandCreate(bot.Sess.State.User.ID, "", cmd); err != nil {
+		fmt.Println("Error creating command " + cmd.Name + ": " + err.Error())
 	}
 }

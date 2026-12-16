@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/graysus/discordgo"
 )
 
 func MatchesList(items []string, commaSeparatedList string) bool {
@@ -40,4 +42,16 @@ func CommaSnowflakeList(item string) []string {
 
 func FmtDuration(duration time.Duration) string {
 	return duration.String()
+}
+
+func ParseDuration(val string) (time.Duration, error) {
+	return time.ParseDuration(val)
+}
+
+func InteractionUser(inter *discordgo.Interaction) *discordgo.User {
+	if inter.Member == nil {
+		return inter.User
+	} else {
+		return inter.Member.User
+	}
 }

@@ -131,4 +131,5 @@ func Ready(sess *discordgo.Session) {
 	InitInfractionsResolve(bot)
 	InitConfigurator(bot)
 	InitTimedComponents(bot)
+	InitSlash(bot)
 }
